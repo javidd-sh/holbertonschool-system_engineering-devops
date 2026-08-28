@@ -1,0 +1,44 @@
+Infrastructure Overview & Added Components
+In this multi-server infrastructure, we distribute responsibilities across three distinct servers to handle increased traffic and prevent web application crashes:
+
+Load Balancer (HAProxy - Server 1): Acts as the entry point for all incoming HTTP requests. It sits between client browsers and the backend servers, distributing incoming network traffic evenly to balance server load.
+
+Two Application & Web Servers (Servers 2 & 3): Each runs Nginx and an application server to execute code independently. If one web server experiences heavy traffic or crashes, the load balancer routes incoming requests to the surviving server.
+
+Database Cluster (MySQL Primary-Replica): Decouples database operations across the servers so database reads do not bottleneck a single node.
+
+Infrastructure Specifics
+Load Balancer Configuration & Setup
+Distribution Algorithm: The load balancer is configured with Round Robin.
+
+How it works: Round Robin routes client requests sequentially through a list of backend servers. Request 1 goes to Server 2, Request 2 goes to Server 3, Request 3 goes back to Server 2, and so on.
+
+Active-Active vs. Active-Passive Setup: The HAProxy setup in this design is Active-Active towards the application servers, but represents an Active-Passive setup for the load balancer layer itself.
+
+Active-Active: Both Application Servers (Server 2 and Server 3) actively receive, process, and respond to incoming traffic simultaneously.
+
+Active-Passive: One node is "Active" (handling all incoming traffic), while a backup node is "Passive" (idle on standby). If the Active node fails, a high-availability daemon (like keepalived) fails over traffic to the Passive node.
+
+Database Cluster: Primary-Replica (Master-Slave) Architecture
+How it works:
+Database replication synchronizes data continuously from a Primary (Master) node to a Replica (Slave) node. Whenever a write query occurs on the Primary, it records the change in its binary log (binlog). The Replica connects to the Primary, reads the binary log events, and applies those same updates locally.
+
+Primary vs. Replica Node Roles:
+
+Primary (Master) Node: Accepts both Write (INSERT, UPDATE, DELETE) and Read queries. It is the single source of truth for dynamic database modifications.
+
+Replica (Slave) Node: Accepts Read-Only queries (SELECT). Applications perform data reads from the Replica to reduce CPU load on the Primary. It cannot process direct Write operations from the application.
+
+Infrastructure Weaknesses & Issues
+1. Single Points of Failure (SPOF)
+Load Balancer (Server 1): There is only one HAProxy instance. If Server 1 goes down or experiences hardware failure, the entire website becomes unreachable, even if both web/app servers are healthy.
+
+Primary Database (Server 2): If the Primary database node crashes, the application loses the ability to write new data to the database (no new user registrations, posts, or purchases).
+
+2. Security Vulnerabilities
+No Firewall (UFW / iptables): Server ports are publicly accessible. Attackers can bypass the load balancer and connect directly to internal services like MySQL (port 3306) or application ports.
+
+No SSL/TLS Encryption (Unencrypted HTTP): Traffic between the user's browser, load balancer, and backend servers is sent in plain text over HTTP, making user data susceptible to Man-in-the-Middle (MitM) attacks and packet sniffing.
+
+3. Lack of Monitoring
+There are no monitoring agents (e.g., Datadog, Prometheus, Nagios) or central logging tools (ELK stack) deployed. If a service runs out of memory, disk space, or crashes, sysadmins will have no real-time alerting or diagnostic logs to troubleshoot the downtime.
